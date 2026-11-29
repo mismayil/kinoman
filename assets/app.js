@@ -50,6 +50,10 @@
   const state = { list: '', genre: '', language: '', country: '', from: '', to: '', q: '', decade: '', person: null };
   let filtered = [];
 
+  // "letterboxd" and "imdb" are where films come from, not lists of taste: keep them out of the taste filter
+  const SOURCE_LISTS = new Set(['letterboxd', 'imdb']);
+  const tasteLists = (f) => f.lists.filter((k) => !SOURCE_LISTS.has(k));
+
   // facet definitions: how to read values from a film
   const FACETS = {
     directors: { title: 'Directors', values: (f) => f.directors.map((p) => p.name), person: 'directors', limit: 16 },
@@ -58,7 +62,7 @@
     countries: { title: 'Countries', values: (f) => f.countries, filter: 'country', limit: 16 },
     languages: { title: 'Languages', values: (f) => (f.languages[0] ? [f.languages[0]] : []), filter: 'language', limit: 16 },
     decades: { title: 'Decades', values: (f) => (f.year ? [decade(f.year)] : []), filter: 'decade', limit: 14, defaultSort: 'name-desc' },
-    lists: { title: 'My lists', values: (f) => f.lists.map((k) => DATA.lists[k]?.title || k), filter: 'listTitle', limit: 10 },
+    lists: { title: 'My lists', values: (f) => tasteLists(f).map((k) => DATA.lists[k]?.title || k), filter: 'listTitle', limit: 10 },
   };
 
   // ------------------------------------------------------------------ boot
@@ -91,8 +95,9 @@
   function buildFilterOptions() {
     const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
     const listBase = FILMS.filter((f) => matches(f, 'list'));
-    const order = ['best', 'arthouse', 'letterboxd', 'imdb'];
-    const keys = Object.keys(DATA.lists).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
+    if (SOURCE_LISTS.has(state.list)) state.list = '';
+    const order = ['best', 'arthouse'];
+    const keys = Object.keys(DATA.lists).filter((k) => !SOURCE_LISTS.has(k)).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
     $('#f-list').innerHTML = opt('', `Everything watched (${listBase.length})`) +
       keys.map((k) => [k, listBase.filter((f) => f.lists.includes(k)).length])
         .filter(([k, n]) => n || k === state.list)
@@ -386,7 +391,7 @@
   function openFilm(f) {
     const people = (arr, role) => arr.map((p) => `<button class="plink" data-person="${esc(p.name)}" data-role="${role}">${esc(p.name)}</button>`).join(', ');
     const tags = (arr, key) => arr.map((v) => `<button class="tag" data-setfilter="${key}" data-value="${esc(v)}">${esc(v)}</button>`).join('');
-    const lists = f.lists.map((k) => `<span class="tag tag--accent">${esc(DATA.lists[k]?.title || k)}${f.ranks[k] ? ' #' + f.ranks[k] : ''}</span>`).join('');
+    const lists = tasteLists(f).map((k) => `<span class="tag tag--accent">${esc(DATA.lists[k]?.title || k)}${f.ranks[k] ? ' #' + f.ranks[k] : ''}</span>`).join('');
     const img = poster(f, 500);
     openModal(`
       <div class="film">
