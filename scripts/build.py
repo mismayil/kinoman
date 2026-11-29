@@ -96,21 +96,49 @@ def assign_director_countries(films, imdb, cfg, codes):
         num, wname = cands[0]
         return num, names.get(num, wname)
 
+    lang_countries = load(ROOT / "scripts" / "language_countries.json", {})
+    film_overrides = cfg.get("filmCountries", {})
     cache = {}
     for f in films:
         f["prodCountries"], f["prodCountryCodes"] = f["countries"], f["countryCodes"]
-        cs, codes_ = [], []
+        label = dict(zip(f["prodCountryCodes"], f["prodCountries"]))
+        D = []
         for p in f["directors"]:
             if p["name"] not in cache:
                 cache[p["name"]] = home(p)
             h = cache[p["name"]]
             p["country"] = h[1] if h else None
-            if h and h[0] not in codes_:
-                codes_.append(h[0]); cs.append(h[1])
-        if not cs and f["prodCountries"]:  # unknown director: fall back to the first production country
-            cs, codes_ = f["prodCountries"][:1], f["prodCountryCodes"][:1]
-            f["countryFromProduction"] = True
-        f["countries"], f["countryCodes"] = cs, codes_
+            if h and h[0] not in D:
+                D.append(h[0]); label.setdefault(h[0], h[1])
+        P = list(f["prodCountryCodes"])
+        lang = f["languages"][0] if f["languages"] else None
+        L = set(lang_countries.get(lang, [])) if lang else set()
+
+        # Mete's rule: language ∩ director ∩ production; else a pair (language first); else director
+        def inter(xs, *sets):
+            return [x for x in xs if all(x in s_ for s_ in sets)]
+        steps = [
+            ("language, director and production", lambda: inter(D, L, set(P)) if L else []),
+            ("language and production", lambda: inter(P, L) if L else []),
+            ("language and director", lambda: inter(D, L) if L else []),
+            ("director and production", lambda: inter(D, set(P))),
+            ("director", lambda: D),
+            ("production", lambda: P[:1]),
+        ]
+        chosen, rule = [], None
+        key = f.get("lb") or f.get("imdb")
+        if key in film_overrides or f["title"] in film_overrides:
+            c = film_overrides.get(key) or film_overrides[f["title"]]
+            chosen, rule = [str(codes.get(c, c))], "set by hand"
+            label.setdefault(chosen[0], c)
+        else:
+            for rule, fn in steps:
+                chosen = fn()
+                if chosen:
+                    break
+        f["countryCodes"] = chosen
+        f["countries"] = [names.get(c) if label.get(c) in defunct else label.get(c) or names.get(c, c) for c in chosen]
+        f["countryRule"] = rule
     missing = sorted(n for n, h in cache.items() if not h)
     if missing:
         print(f"{len(missing)} directors with no known country (add them to directorCountries in kinoman.config.json):",

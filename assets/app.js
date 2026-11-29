@@ -86,20 +86,27 @@
     return m;
   }
 
+  // Dropdown counts follow the other active filters (each dropdown ignores its own selection,
+  // so you can still switch to a sibling value). Options with no films are hidden.
   function buildFilterOptions() {
     const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
-    const listSel = $('#f-list');
+    const listBase = FILMS.filter((f) => matches(f, 'list'));
     const order = ['best', 'arthouse', 'letterboxd', 'imdb'];
     const keys = Object.keys(DATA.lists).sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99);
-    listSel.innerHTML = opt('', 'Everything watched') + keys.map((k) => opt(k, DATA.lists[k].title)).join('');
-    const fill = (sel, fn, all) => {
-      const m = countValues(FILMS, fn);
+    $('#f-list').innerHTML = opt('', `Everything watched (${listBase.length})`) +
+      keys.map((k) => [k, listBase.filter((f) => f.lists.includes(k)).length])
+        .filter(([k, n]) => n || k === state.list)
+        .map(([k, n]) => opt(k, `${DATA.lists[k].title} (${n})`)).join('');
+    const fill = (sel, fn, all, key) => {
+      const base = FILMS.filter((f) => matches(f, key));
+      const m = countValues(base, fn);
+      if (state[key] && !m.has(state[key])) m.set(state[key], 0);
       const entries = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-      sel.innerHTML = opt('', all) + entries.map(([v, n]) => opt(v, `${v} (${n})`)).join('');
+      sel.innerHTML = opt('', `${all} (${base.length})`) + entries.map(([v, n]) => opt(v, `${v} (${n})`)).join('');
     };
-    fill($('#f-genre'), FACETS.genres.values, 'All genres');
-    fill($('#f-language'), FACETS.languages.values, 'All languages');
-    fill($('#f-country'), FACETS.countries.values, 'All countries');
+    fill($('#f-genre'), FACETS.genres.values, 'All genres', 'genre');
+    fill($('#f-language'), FACETS.languages.values, 'All languages', 'language');
+    fill($('#f-country'), FACETS.countries.values, 'All countries', 'country');
     syncControls();
   }
 
@@ -171,6 +178,7 @@
   // ------------------------------------------------------------------ render
   function render() {
     filtered = FILMS.filter((f) => matches(f));
+    buildFilterOptions();
     chips();
     renderStats();
     renderPanels();
@@ -400,7 +408,7 @@
             ${f.directors.length ? `<dt>Director${f.directors.length > 1 ? 's' : ''}</dt><dd>${people(f.directors, 'directors')}</dd>` : ''}
             ${f.cast.length ? `<dt>Cast</dt><dd>${people(f.cast.slice(0, 10), 'cast')}</dd>` : ''}
             ${f.genres.length ? `<dt>Genres</dt><dd>${tags(f.genres, 'genre')}</dd>` : ''}
-            ${f.countries.length ? `<dt>Country</dt><dd>${tags(f.countries, 'country')}<span class="muted small">${f.countryFromProduction ? ' from production (director unknown)' : ' where the director is from'}</span></dd>` : ''}
+            ${f.countries.length ? `<dt>Country</dt><dd>${tags(f.countries, 'country')}<span class="muted small">${f.countryRule ? ' matched on ' + esc(f.countryRule) : ''}</span></dd>` : ''}
             ${f.prodCountries?.length ? `<dt>Produced in</dt><dd class="muted">${esc(f.prodCountries.join(' · '))}</dd>` : ''}
             ${f.languages.length ? `<dt>Language</dt><dd>${tags(f.languages.slice(0, 1), 'language')}${f.languages.length > 1 ? `<span class="muted small"> also ${esc(f.languages.slice(1).join(', '))}</span>` : ''}</dd>` : ''}
             ${f.themes?.length ? `<dt>Themes</dt><dd class="muted">${esc(f.themes.join(' · '))}</dd>` : ''}

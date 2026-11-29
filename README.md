@@ -70,10 +70,13 @@ under *My taste*. Add another Letterboxd list there and it becomes a filter on t
 
 - Ratings: IMDb is out of 10. Letterboxd is stored as half-stars (1–10) and shown out of 5.
   "My average" uses my IMDb rating where there is one, otherwise my Letterboxd rating.
-- A film's country is where its director is from (citizenship from Wikidata, matched by IMDb
-  person ID; when a director has several, their birth country wins). Production countries are
-  still shown on each film card. To correct a director, add them to `directorCountries` in
-  `kinoman.config.json`, e.g. `"Roman Polanski": "Poland"`. Directors Wikidata does not know fall
-  back to the film's first production country. Language is the film's original language.
+- A film's country combines three signals: countries where its original language is official
+  (CLDR), its director's home country (Wikidata citizenship, birth country breaking ties) and its
+  production countries. The first non-empty of these wins: all three agree → language +
+  production → language + director → director + production → director → first production
+  country. Each film card says which rule matched. Fix a director with `directorCountries` in
+  `kinoman.config.json` (e.g. `"Roman Polanski": "Poland"`), or a single film with
+  `filmCountries` (e.g. `"hamnet": "UK"`, keyed by Letterboxd slug or title). Language is the
+  film's original language.
 - TV series in the IMDb history are left out; change `includeTypes` in the config to include them.
 - Map outlines: Natural Earth, via [world-atlas](https://github.com/topojson/world-atlas). Map: Leaflet.
