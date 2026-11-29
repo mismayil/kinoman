@@ -58,11 +58,11 @@
   const FACETS = {
     directors: { title: 'Directors', values: (f) => f.directors.map((p) => p.name), person: 'directors', limit: 16 },
     actors: { title: 'Actors', values: (f) => f.cast.slice(0, 8).map((p) => p.name), person: 'cast', limit: 16 },
-    genres: { title: 'Genres', values: (f) => f.genres, filter: 'genre', limit: 20 },
-    countries: { title: 'Countries', values: (f) => f.countries, filter: 'country', limit: 16 },
-    languages: { title: 'Languages', values: (f) => (f.languages[0] ? [f.languages[0]] : []), filter: 'language', limit: 16 },
-    decades: { title: 'Decades', values: (f) => (f.year ? [decade(f.year)] : []), filter: 'decade', limit: 14, defaultSort: 'name-desc' },
-    lists: { title: 'My lists', values: (f) => tasteLists(f).map((k) => DATA.lists[k]?.title || k), filter: 'listTitle', limit: 10 },
+    genres: { title: 'Genres', values: (f) => f.genres, filter: 'genre', profile: 'Genre', limit: 20 },
+    countries: { title: 'Countries', values: (f) => f.countries, filter: 'country', profile: 'Country', limit: 16 },
+    languages: { title: 'Languages', values: (f) => (f.languages[0] ? [f.languages[0]] : []), filter: 'language', profile: 'Language', limit: 16 },
+    decades: { title: 'Decades', values: (f) => (f.year ? [decade(f.year)] : []), filter: 'decade', profile: 'Decade', limit: 14, defaultSort: 'name-desc' },
+    lists: { title: 'My lists', values: (f) => tasteLists(f).map((k) => DATA.lists[k]?.title || k), filter: 'listTitle', profile: 'My list', limit: 10 },
   };
 
   // ------------------------------------------------------------------ boot
@@ -256,7 +256,7 @@
     const el = $(`[data-panel="${key}"]`);
     // a facet that is itself filtered keeps showing its siblings, so you can switch between them
     const exceptMap = { genre: 'genre', country: 'country', language: 'language', decade: 'decade', listTitle: 'list' };
-    const base = def.filter ? FILMS.filter((f) => matches(f, exceptMap[def.filter])) : filtered;
+    const base = def.filter && !def.profile ? FILMS.filter((f) => matches(f, exceptMap[def.filter])) : filtered;
     const groups = new Map();
     for (const f of base) for (const v of new Set(def.values(f))) {
       if (!v) continue;
@@ -294,6 +294,7 @@
   function onFacetClick(key, v) {
     const def = FACETS[key];
     if (def.person) return openPerson(v, def.person);
+    if (def.profile) return openFacet(key, v);
     if (def.filter === 'listTitle') {
       const k = Object.keys(DATA.lists).find((k) => DATA.lists[k].title === v);
       return setFilter({ list: state.list === k ? '' : k });
@@ -465,6 +466,51 @@
     $('#person-filter').addEventListener('click', () => {
       modal.close();
       setFilter({ person: { name, role } });
+      document.getElementById('films-section').scrollIntoView();
+    });
+  }
+
+  // profile of a country, language or decade: same layout as a person's
+  function openFacet(key, v) {
+    const def = FACETS[key];
+    const listKey = key === 'lists' ? Object.keys(DATA.lists).find((k) => DATA.lists[k].title === v) : null;
+    // a list keeps its own order (rank); everything else goes newest first
+    const films = FILMS.filter((f) => def.values(f).includes(v))
+      .sort(listKey ? (a, b) => (a.ranks[listKey] ?? 1e9) - (b.ranks[listKey] ?? 1e9) : (a, b) => (b.year || 0) - (a.year || 0));
+    const r = avg(films.map((f) => f._mine));
+    const years = films.map((f) => f.year).filter(Boolean);
+    const top = (fn, role, n = 5) => [...countValues(films, fn)].sort((a, b) => b[1] - a[1]).slice(0, n)
+      .map(([x, c]) => (role ? `<button class="plink" data-person="${esc(x)}" data-role="${role}">${esc(x)}</button>` : esc(x)) + ` (${c})`).join(', ');
+    const rows = [
+      ['Directors', top((f) => f.directors.map((p) => p.name), 'directors')],
+      ['Actors', top((f) => f.cast.slice(0, 8).map((p) => p.name), 'cast')],
+      key !== 'genres' && ['Genres', top((f) => f.genres)],
+      key !== 'countries' && ['Countries', top((f) => f.countries)],
+      key !== 'languages' && ['Languages', top((f) => (f.languages[0] ? [f.languages[0]] : []))],
+      key !== 'decades' && ['Decades', top((f) => (f.year ? [decade(f.year)] : []))],
+    ].filter((x) => x && x[1]);
+    const best = films.filter((f) => f._mine != null).sort((a, b) => b._mine - a._mine)[0];
+    openModal(`
+      <div class="eyebrow">${def.profile}${listKey && DATA.lists[listKey].url ? ` · <a href="${esc(DATA.lists[listKey].url)}" target="_blank" rel="noopener">on Letterboxd ↗</a>` : ''}</div>
+      <h3 class="film__title">${esc(v)}</h3>
+      <div class="ratings">
+        ${ratingBox('Films watched', films.length)}
+        ${ratingBox('My average', r != null ? fmt1(r) : null, '/10', 'mine')}
+        ${ratingBox('IMDb average', fmt1(avg(films.map((f) => f.imdbAvg))), '/10')}
+        ${ratingBox('Years', years.length ? `${Math.min(...years)}–${String(Math.max(...years)).slice(2)}` : null)}
+      </div>
+      <dl class="kv">
+        ${rows.map(([k, x]) => `<dt>${k}</dt><dd>${x}</dd>`).join('')}
+        ${best ? `<dt>My favourite</dt><dd><button class="plink" data-film="${esc(best.id)}">${esc(best.title)}</button> (${best._mine}/10)</dd>` : ''}
+      </dl>
+      <div class="outlinks">
+        <button class="btn btn--ink" type="button" id="facet-filter">Show only these films</button>
+      </div>
+      <div class="person__films">${films.map((f) => cardHtml(f, listKey && f.ranks[listKey] ? '#' + f.ranks[listKey] : f._mine != null ? String(f._mine) : '')).join('')}</div>
+    `);
+    $('#facet-filter').addEventListener('click', () => {
+      modal.close();
+      setFilter(listKey ? { list: listKey } : { [def.filter]: v });
       document.getElementById('films-section').scrollIntoView();
     });
   }

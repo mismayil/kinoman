@@ -229,6 +229,8 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
 .film__poster { aspect-ratio: 2/3; background: var(--line) center/cover; }
 .film__poster img { width: 100%; height: 100%; object-fit: cover; }
 .eyebrow { font: 600 11px/1.3 var(--display); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+.eyebrow a { color: var(--accent); text-decoration: none; }
+.eyebrow a:hover { text-decoration: underline; }
 .film__title { margin: 6px 0 4px; font: 900 clamp(36px, 5vw, 64px)/.88 var(--display); text-transform: uppercase; letter-spacing: -.045em; }
 .film__orig { font: 500 16px/1.3 var(--display); color: var(--ink-2); margin-bottom: 10px; }
 .ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--ink); margin: 20px 0; }
