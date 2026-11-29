@@ -1,0 +1,10 @@
+{
+  "letterboxdUser": "mismayil",
+  "imdbUserPath": "/user/p.nbort5zg7swtpqsykfkqtf5hyy/",
+  "lists": {
+    "best": { "title": "Best films", "source": "letterboxd", "url": "https://letterboxd.com/mismayil/list/best-films/", "short": "https://boxd.it/dEG2Q" },
+    "arthouse": { "title": "Arthouse cinema", "source": "letterboxd", "url": "https://letterboxd.com/mismayil/list/arthouse-cinema/", "short": "https://boxd.it/ggyee" }
+  },
+  "includeTypes": ["movie", "tvMovie", "short", "video"],
+  "github": { "workflow": "refresh.yml", "branch": "main" }
+}

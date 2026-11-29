@@ -1,0 +1,37 @@
+name: Refresh film data
+
+on:
+  workflow_dispatch: {}          # run it from the Actions tab: "Refresh film data" -> Run workflow
+  # schedule:                    # uncomment to also refresh automatically every Monday
+  #   - cron: "0 6 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.48.0
+          python -m playwright install --with-deps chromium
+      - name: Scrape Letterboxd + IMDb and rebuild data/films.json
+        run: python scripts/refresh.py
+      - name: Commit if anything changed
+        run: |
+          git config user.name "kinoman-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Refresh film data"
+          git push
