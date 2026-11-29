@@ -185,7 +185,16 @@ def main():
         return old and len(new) < 0.6 * len(old)
 
     if not lb.get("userFilms") or shrunk(lb["userFilms"], prev_lb.get("userFilms", [])):
-        sys.exit(f"Letterboxd diary looks wrong ({len(lb.get('userFilms', []))} films); keeping old data.")
+        print(f"::warning::Letterboxd films page looks incomplete ({len(lb.get('userFilms', []))} films); "
+              "keeping the previous list of watched films (lists and ratings in lists still update).")
+        lb["userFilms"] = prev_lb.get("userFilms", [])
+    if not lb.get("diary") and prev_lb.get("diary"):
+        print("::warning::Letterboxd diary came back empty; keeping the previous diary dates.")
+        lb["diary"] = prev_lb["diary"]
+    for key, entries in lb.get("lists", {}).items():
+        if not entries and prev_lb.get("lists", {}).get(key):
+            print(f"::warning::Letterboxd list {key} came back empty; keeping the previous version.")
+            lb["lists"][key] = prev_lb["lists"][key]
 
     details = {**({} if force else prev_lb.get("details", {})), **lb["details"]}
     imdb_to_slug = {**({} if force else prev_lb.get("imdbToSlug", {})), **lb["imdbToSlug"]}

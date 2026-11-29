@@ -8,15 +8,24 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   async function getText(url, tries = 4) {
+    let last = '';
     for (let i = 0; i < tries; i++) {
       try {
         const r = await fetch(url, { credentials: 'omit' });
         if (r.status === 404) return null;
         if (r.ok) return { url: r.url, text: await r.text() };
-      } catch (e) { /* retry */ }
+        last = 'HTTP ' + r.status;
+      } catch (e) { last = String(e); }
       await sleep(800 * (i + 1));
     }
+    console.log('[kinoman] gave up on', url, last);
     return null;
+  }
+  // say why a page that should have entries came back without them
+  function explainEmpty(url, res) {
+    if (!res) return;
+    const d = parse(res.text);
+    console.log('[kinoman] no entries on', url, '→', res.url, 'title:', JSON.stringify(d.title), 'size:', res.text.length);
   }
   const parse = (html) => new DOMParser().parseFromString(html, 'text/html');
 
@@ -60,7 +69,7 @@
       if (!res) break;
       const d = parse(res.text);
       const items = [...d.querySelectorAll('li.griditem')];
-      if (!items.length) break;
+      if (!items.length) { if (p === 1 || out.length % 72 === 0) explainEmpty(`films page ${p}`, res); break; }
       for (const li of items) {
         const c = li.querySelector('[data-item-slug]');
         const m = (li.querySelector('.rating')?.className || '').match(/rated-(\d+)/);
@@ -78,7 +87,7 @@
       const res = await getText(`/${user}/films/diary/` + (p > 1 ? `page/${p}/` : ''));
       if (!res) break;
       const rows = [...parse(res.text).querySelectorAll('tr.diary-entry-row')];
-      if (!rows.length) break;
+      if (!rows.length) { if (p === 1) explainEmpty('diary page 1', res); break; }
       for (const tr of rows) {
         const m = (tr.querySelector('a.daydate')?.getAttribute('href') || '').match(/for\/(\d{4})\/(\d{2})\/(\d{2})/);
         const slug = tr.querySelector('[data-item-slug]')?.dataset.itemSlug;
