@@ -40,7 +40,7 @@ requests are blocked). So the data is scraped *outside* the page and saved as `d
 | piece | what it does |
 | --- | --- |
 | `scripts/scrape.js` | functions that run inside a real browser on letterboxd.com / imdb.com |
-| `scripts/refresh.py` | opens a headless Chromium (Playwright), runs those functions, saves `data/raw/*.json`, then calls `build.py` |
+| `scripts/refresh.py` | reads Letterboxd with a headless Chromium (Playwright), merges your IMDb CSV exports from `data/imdb/`, saves `data/raw/*.json`, then calls `build.py` |
 | `scripts/build.py` | merges the raw files into `data/films.json` (what the site reads) |
 | `.github/workflows/refresh.yml` | runs `refresh.py` on GitHub and commits the result when you start it |
 
@@ -52,14 +52,18 @@ minute or two. `python3 scripts/refresh.py --force` refetches everything.
 site a minute later. To make it automatic, uncomment the `schedule` lines in
 `.github/workflows/refresh.yml`.
 
-**If GitHub's servers get blocked.** Letterboxd and IMDb sometimes refuse traffic from cloud
-servers. If the Action fails for that reason, run the refresh on your own computer and push:
+**IMDb data.** IMDb asks visitors to prove they are human, so it is not scraped. Instead, use
+IMDb's own export:
 
-```sh
-pip install playwright && python -m playwright install chromium
-python3 scripts/refresh.py
-git add data && git commit -m "Refresh film data" && git push
-```
+1. On imdb.com, open *Your ratings* → the ⋯ menu → **Export** (or *Your activity → Exports*).
+   IMDb prepares a CSV and lets you download it from the Exports page.
+2. Save it as `data/imdb/ratings.csv` (any `.csv` name in that folder works; a watch-history or
+   list export can sit next to it).
+3. Commit and push, then run *Refresh film data*. Your IMDb ratings, and any newly rated films,
+   are merged in; films already on the site keep their details.
+
+Without a new export, the refresh keeps the IMDb data it already has and still updates
+everything from Letterboxd.
 
 ## Configuration
 

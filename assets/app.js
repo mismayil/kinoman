@@ -405,6 +405,7 @@
           ${f.tagline ? `<p class="tagline">${esc(f.tagline)}</p>` : ''}
           ${f.synopsis ? `<p class="synopsis">${esc(f.synopsis)}</p>` : ''}
           <dl class="kv">
+            ${f.watched ? `<dt>Watched</dt><dd>${esc(new Date(f.watched + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }))}</dd>` : ''}
             ${f.directors.length ? `<dt>Director${f.directors.length > 1 ? 's' : ''}</dt><dd>${people(f.directors, 'directors')}</dd>` : ''}
             ${f.cast.length ? `<dt>Cast</dt><dd>${people(f.cast.slice(0, 10), 'cast')}</dd>` : ''}
             ${f.genres.length ? `<dt>Genres</dt><dd>${tags(f.genres, 'genre')}</dd>` : ''}

@@ -168,11 +168,13 @@ def main():
         for e in entries:
             list_entries.setdefault(e["slug"], {})[key] = e
 
-    # watch order: position in IMDb history / Letterboxd diary (both newest first)
-    order = {}
-    for i, h in enumerate(imdb.get("history", [])):
-        order.setdefault(h["imdb"], i)
+    # watch order comes from Letterboxd only (IMDb's order moves when a film is re-rated):
+    # the films page lists films newest-added first; dated diary entries give the actual date
     lb_order = {u["slug"]: i for i, u in enumerate(lb.get("userFilms", []))}
+    watched = {}
+    for e in lb.get("diary", []):
+        if e.get("date") and e["date"] > watched.get(e["slug"], ""):
+            watched[e["slug"]] = e["date"]
 
     films = {}
 
@@ -251,7 +253,8 @@ def main():
             "themes": d.get("themes", [])[:4],
             "poster": d.get("poster"),
             "posterImdb": h.get("poster"),
-            "recent": min([x for x in (order.get(f.get("imdb")), lb_order.get(f.get("lb"))) if x is not None], default=9999),
+            "recent": lb_order.get(f.get("lb"), 9999),
+            "watched": watched.get(f.get("lb")),
             "imdb": f.get("imdb"),
             "lb": f.get("lb"),
             "tmdb": d.get("tmdb"),

@@ -66,7 +66,24 @@
         const m = (li.querySelector('.rating')?.className || '').match(/rated-(\d+)/);
         out.push({ slug: c.dataset.itemSlug, rating: m ? +m[1] : null });
       }
-      if (!d.querySelector(`a[href*="/page/${p + 1}/"]`)) break;
+      // page 1 is served without pagination links, so keep going until a page comes back empty
+    }
+    return out;
+  }
+
+  // Dated diary entries (only films logged with a date), newest first
+  async function lbDiary(user) {
+    const out = [];
+    for (let p = 1; p < 200; p++) {
+      const res = await getText(`/${user}/films/diary/` + (p > 1 ? `page/${p}/` : ''));
+      if (!res) break;
+      const rows = [...parse(res.text).querySelectorAll('tr.diary-entry-row')];
+      if (!rows.length) break;
+      for (const tr of rows) {
+        const m = (tr.querySelector('a.daydate')?.getAttribute('href') || '').match(/for\/(\d{4})\/(\d{2})\/(\d{2})/);
+        const slug = tr.querySelector('[data-item-slug]')?.dataset.itemSlug;
+        if (slug && m) out.push({ slug, date: `${m[1]}-${m[2]}-${m[3]}` });
+      }
     }
     return out;
   }
@@ -110,12 +127,14 @@
   // Run on letterboxd.com. `known` = {slug: details} from the previous build, skipped unless force.
   window.kinomanLetterboxd = async function ({ user, lists, imdbIds = [], known = {}, knownImdb = {}, force = false, concurrency = 6 }) {
     const log = (...a) => console.log('[kinoman]', ...a);
-    const out = { lists: {}, userFilms: [], details: {}, imdbToSlug: {} };
+    const out = { lists: {}, userFilms: [], diary: [], details: {}, imdbToSlug: {} };
     for (const [key, path] of Object.entries(lists)) {
       out.lists[key] = await lbList(path);
       log('list', key, out.lists[key].length);
     }
     out.userFilms = await lbUserFilms(user);
+    out.diary = await lbDiary(user);
+    log('diary entries', out.diary.length);
     log('user films', out.userFilms.length);
 
     const slugs = new Set([...Object.values(out.lists).flat().map((x) => x.slug), ...out.userFilms.map((x) => x.slug)]);
@@ -155,6 +174,13 @@
       poster: t.primaryImage?.url || null, directors: g('Director'), stars: g('Star'),
     };
   }
+
+  // Parse the __NEXT_DATA__ JSON of an IMDb list/watch-history page.
+  window.kinomanImdbParse = function (text) {
+    const pp = JSON.parse(text).props.pageProps;
+    const ats = pp.mainColumnData && pp.mainColumnData.advancedTitleSearch;
+    return { total: pp.totalItems ?? ats?.total ?? null, items: (ats?.edges || []).map(imdbConv) };
+  };
 
   // Run on imdb.com. Reads the public watch history via the server-rendered page data.
   window.kinomanImdbHistory = async function ({ userPath }) {

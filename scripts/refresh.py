@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Re-scrape Letterboxd + IMDb with a headless browser and rebuild data/films.json.
+"""Re-scrape Letterboxd, read IMDb exports, and rebuild data/films.json.
 
     pip install playwright && python -m playwright install chromium
     python3 scripts/refresh.py            # incremental: only new films get their pages fetched
     python3 scripts/refresh.py --force    # refetch every Letterboxd film page
 
-Runs the same in-page functions as scripts/scrape.js. A real (headless) browser is used
-because IMDb fills in your own ratings client-side, and both sites are friendlier to a
-browser than to a bare HTTP client.
+Letterboxd is read with the in-page functions in scripts/scrape.js (headless browser).
+IMDb is not scraped (it asks visitors to prove they are human); instead put IMDb's own CSV
+exports in data/imdb/ (see README).
 """
 import json
 import subprocess
@@ -70,9 +70,10 @@ def update_directors(history, lb_details):
     """Look up where new directors are from (Wikidata), keyed by IMDb person id, else by name."""
     path = RAW / "directors.json"
     wd = load(path, {"byImdb": {}, "byName": {}})
-    ids = {p["id"] for h in history for p in h.get("directors", [])}
-    known_names = {p["name"] for h in history for p in h.get("directors", [])}
-    names = {p["name"] for d in lb_details.values() for p in d.get("directors", [])} - known_names
+    ids = {p["id"] for h in history for p in h.get("directors", []) if p.get("id")}
+    known_names = {p["name"] for h in history for p in h.get("directors", []) if p.get("id")}
+    names = ({p["name"] for d in lb_details.values() for p in d.get("directors", [])}
+             | {p["name"] for h in history for p in h.get("directors", []) if not p.get("id")}) - known_names
     new_ids = sorted(ids - set(wd["byImdb"]))
     new_names = sorted(names - set(wd["byName"]))
     try:
@@ -88,6 +89,62 @@ def update_directors(history, lb_details):
     log("directors looked up", len(new_ids), "by id,", len(new_names), "by name")
 
 
+TYPE_MAP = {"movie": "movie", "tv movie": "tvMovie", "short": "short", "video": "video", "tv series": "tvSeries",
+            "tv mini series": "tvMiniSeries", "tv episode": "tvEpisode", "tv special": "tvSpecial", "video game": "videoGame",
+            "tv short": "tvShort", "podcast series": "podcastSeries", "music video": "musicVideo"}
+
+
+def import_imdb_exports(prev):
+    """Read IMDb's own CSV exports from data/imdb/*.csv (ratings export and/or list / watch-history exports).
+
+    Titles already known keep their richer details (plot, poster, cast); new titles are added from
+    the CSV, and ratings come from the "Your Rating" column. With no CSV files, the previous data stays."""
+    import csv
+    files = sorted((ROOT / "data" / "imdb").glob("*.csv"))
+    if not files:
+        log("no IMDb exports in data/imdb/; keeping the previous IMDb data")
+        return prev.get("history", []), prev.get("ratings", [])
+    by_id = {h["imdb"]: h for h in prev.get("history", [])}
+    ratings = {r["imdb"]: r for r in prev.get("ratings", [])}
+    rows = []
+    for f in files:
+        with open(f, newline="", encoding="utf-8-sig") as fh:
+            got = [r for r in csv.DictReader(fh) if (r.get("Const") or "").startswith("tt")]
+        log("imdb export", f.name, len(got), "titles")
+        rows += got
+
+    def num(x, cast=float):
+        try:
+            return cast(x)
+        except (TypeError, ValueError):
+            return None
+
+    seen, order = set(), []
+    # newest first, like the watch history: by date rated / added
+    rows.sort(key=lambda r: r.get("Date Rated") or r.get("Created") or "", reverse=True)
+    for r in rows:
+        iid = r["Const"]
+        if r.get("Your Rating"):
+            ratings[iid] = {"imdb": iid, "rating": num(r["Your Rating"], int), "ratedOn": r.get("Date Rated") or None}
+        if iid in seen:
+            continue
+        seen.add(iid)
+        h = by_id.get(iid) or {
+            "imdb": iid, "title": r.get("Title"), "orig": r.get("Original Title") or r.get("Title"),
+            "type": TYPE_MAP.get((r.get("Title Type") or "").strip().lower(), "movie"),
+            "year": num(r.get("Year"), int), "genres": [g.strip() for g in (r.get("Genres") or "").split(",") if g.strip()],
+            "runtime": num(r.get("Runtime (mins)"), int), "plot": None, "poster": None, "stars": [],
+            "directors": [{"id": None, "name": n.strip()} for n in (r.get("Directors") or "").split(",") if n.strip()],
+        }
+        h["imdbAvg"] = num(r.get("IMDb Rating")) or h.get("imdbAvg")
+        h["imdbVotes"] = num(r.get("Num Votes"), int) or h.get("imdbVotes")
+        order.append(h)
+    # titles that were in the old history but are missing from these exports stay, after the rest
+    history = order + [h for h in prev.get("history", []) if h["imdb"] not in seen]
+    log("imdb titles", len(history), "ratings", len(ratings))
+    return history, list(ratings.values())
+
+
 def main():
     force = "--force" in sys.argv
     cfg = json.loads((ROOT / "kinoman.config.json").read_text())
@@ -97,34 +154,15 @@ def main():
     include = set(cfg.get("includeTypes", ["movie"]))
     user_path = cfg["imdbUserPath"]
 
+    # IMDb asks visitors to confirm they are human, so it is not scraped. Its own CSV exports
+    # (dropped into data/imdb/) are read instead; without new exports the previous data is kept.
+    history, ratings = import_imdb_exports(prev_imdb)
+
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         ctx = browser.new_context(user_agent=UA, locale="en-US", viewport={"width": 1280, "height": 900})
         page = ctx.new_page()
         page.on("console", lambda m: m.text.startswith("[kinoman]") and log(m.text))
-
-        # ---- IMDb watch history (server-rendered data)
-        page.goto(f"https://www.imdb.com{user_path}watchhistory/", wait_until="domcontentloaded", timeout=60000)
-        page.evaluate(js)
-        history = page.evaluate("(a) => window.kinomanImdbHistory(a)", {"userPath": user_path})
-        log("imdb history", len(history))
-
-        # ---- IMDb ratings (rendered client-side, so read from the DOM page by page)
-        ratings = []
-        for n in range(1, 60):
-            page.goto(f"https://www.imdb.com{user_path}ratings/?page={n}", wait_until="domcontentloaded", timeout=60000)
-            try:
-                page.wait_for_selector("li.ipc-metadata-list-summary-item", timeout=30000)
-                page.wait_for_selector('[data-testid="ratingGroup--other-user-rating"]', timeout=20000)
-            except Exception:
-                break
-            page.wait_for_timeout(1500)
-            page.evaluate(js)
-            rows = page.evaluate("() => window.kinomanImdbRatingsFromDom()")
-            ratings += rows
-            log("imdb ratings page", n, len(rows))
-            if len(rows) < 250:
-                break
 
         # ---- Letterboxd lists, diary and film pages
         page.goto(f"https://letterboxd.com/{cfg['letterboxdUser']}/", wait_until="domcontentloaded", timeout=60000)
@@ -146,11 +184,6 @@ def main():
     def shrunk(new, old):
         return old and len(new) < 0.6 * len(old)
 
-    if not history or shrunk(history, prev_imdb.get("history", [])):
-        sys.exit(f"IMDb watch history looks wrong ({len(history)} titles); keeping old data.")
-    if shrunk(ratings, prev_imdb.get("ratings", [])):
-        log(f"IMDb ratings look incomplete ({len(ratings)}); keeping previous ratings.")
-        ratings = prev_imdb["ratings"]
     if not lb.get("userFilms") or shrunk(lb["userFilms"], prev_lb.get("userFilms", [])):
         sys.exit(f"Letterboxd diary looks wrong ({len(lb.get('userFilms', []))} films); keeping old data.")
 
@@ -159,7 +192,7 @@ def main():
     RAW.mkdir(parents=True, exist_ok=True)
     (RAW / "imdb.json").write_text(json.dumps({"history": history, "ratings": ratings}, ensure_ascii=False))
     (RAW / "letterboxd.json").write_text(json.dumps(
-        {"lists": lb["lists"], "userFilms": lb["userFilms"], "details": details, "imdbToSlug": imdb_to_slug},
+        {"lists": lb["lists"], "userFilms": lb["userFilms"], "diary": lb.get("diary", []), "details": details, "imdbToSlug": imdb_to_slug},
         ensure_ascii=False))
     update_directors(history, details)
     log("letterboxd lists", {k: len(v) for k, v in lb["lists"].items()}, "diary", len(lb["userFilms"]),
